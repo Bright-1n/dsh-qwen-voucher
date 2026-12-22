@@ -18,6 +18,7 @@ window.__ModuleLoader__.load({
       loading: '正在读取代金券余额…',
       unavailable: '余额暂不可用',
       refreshTitle: '立即刷新千问代金券余额',
+      statusActive: '可用',
       expand: '详情',
       collapse: '收起',
       detailsTitle: '代金券详情',
@@ -31,7 +32,8 @@ window.__ModuleLoader__.load({
       empty: '当前没有可用的代金券',
       errorTitle: '读取失败',
       authHint: '千问 CLI 未登录：请在终端运行 qianwen auth login，完成后点击刷新。',
-      cliHint: '未找到本机的千问 CLI，请先在终端确认 qianwen 命令可用。',
+      cliHint: '未找到本机的千问 CLI：请在终端执行 npm i -g @qianwenai/qianwen-cli，确认 qianwen 命令可用后点击刷新。',
+      cliUpdateHint: '本机的千问 CLI 版本过旧：请在终端执行 npm i -g @qianwenai/qianwen-cli@latest 升级后点击刷新。',
       genericHint: '可点击刷新按钮重试。',
       staleNote: '当前显示的是上一次成功读取的数据',
     };
@@ -40,6 +42,7 @@ window.__ModuleLoader__.load({
       loading: 'Reading voucher balance…',
       unavailable: 'Balance unavailable',
       refreshTitle: 'Refresh Qwen voucher balance now',
+      statusActive: 'Active',
       expand: 'Details',
       collapse: 'Hide',
       detailsTitle: 'Voucher details',
@@ -53,7 +56,8 @@ window.__ModuleLoader__.load({
       empty: 'No available vouchers',
       errorTitle: 'Read failed',
       authHint: 'Qianwen CLI is not logged in. Run `qianwen auth login` in a terminal, then refresh.',
-      cliHint: 'The local Qwen CLI was not found. Check that `qianwen` runs in your terminal.',
+      cliHint: 'The local Qwen CLI was not found. Run `npm i -g @qianwenai/qianwen-cli` in a terminal, check that `qianwen` runs, then refresh.',
+      cliUpdateHint: 'The local Qwen CLI is too old. Run `npm i -g @qianwenai/qianwen-cli@latest` in a terminal, then refresh.',
       genericHint: 'Click the refresh button to retry.',
       staleNote: 'Showing the last successful reading',
     };
@@ -305,8 +309,12 @@ window.__ModuleLoader__.load({
       const errorText = (() => {
         if (!hasError) return null;
         if (serverError) {
-          if (String(serverError.code || '').toUpperCase() === 'AUTH_REQUIRED') return tf('authHint');
-          return tf('errorTitle') + ': ' + (serverError.message || serverError.code || '');
+          const code = String(serverError.code || '').toUpperCase();
+          const message = String(serverError.message || '');
+          if (code === 'AUTH_REQUIRED' || snap?.auth?.authenticated === false) return tf('authHint');
+          if (code === 'CLI_NOT_FOUND' || code === 'SPAWN_FAILED') return tf('cliHint');
+          if (/unknown command|unknown option|invalid command/i.test(message)) return tf('cliUpdateHint');
+          return tf('errorTitle') + ': ' + (message || serverError.code || '');
         }
         return tf('errorTitle') + ': ' + clientError;
       })();
@@ -343,8 +351,9 @@ window.__ModuleLoader__.load({
       function errorBox() {
         const code = String(serverError?.code || 'REQUEST_FAILED').toUpperCase();
         const message = serverError?.message || clientError || '';
-        const hint = code === 'AUTH_REQUIRED' ? tf('authHint')
+        const hint = code === 'AUTH_REQUIRED' || snap?.auth?.authenticated === false ? tf('authHint')
           : code === 'CLI_NOT_FOUND' || code === 'SPAWN_FAILED' ? tf('cliHint')
+          : /unknown command|unknown option|invalid command/i.test(message) ? tf('cliUpdateHint')
           : tf('genericHint');
         return h('div', { className: 'qwen-voucher-box' },
           h('div', { style: { fontWeight: 600 }, className: 'qwen-voucher-err' }, tf('errorTitle')),

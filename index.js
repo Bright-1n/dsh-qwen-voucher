@@ -6,7 +6,7 @@
  * web server. Nothing is written to disk and no credentials are read directly.
  */
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +40,32 @@ function resolveNodePath(configured) {
   return '';
 }
 
+function pnpmCliCandidates(prefix) {
+  const direct = (root) => path.join(root, 'node_modules', '@qianwenai', 'qianwen-cli', 'dist', 'bin', 'qianwen.js');
+  const out = [];
+  const globalDir = path.join(prefix, 'global');
+  let versions = [];
+  try {
+    versions = readdirSync(globalDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name);
+  } catch { /* not a pnpm home */ }
+  if (!versions.includes('5')) versions.push('5');
+  for (const version of versions) {
+    const versionDir = path.join(globalDir, version);
+    out.push(direct(versionDir));
+    if (/^v\d+$/i.test(version)) {
+      // pnpm 11+: <prefix>/global/<vN>/<store-hash>/node_modules/...
+      try {
+        for (const entry of readdirSync(versionDir, { withFileTypes: true })) {
+          if (entry.isDirectory()) out.push(direct(path.join(versionDir, entry.name)));
+        }
+      } catch { /* ignore unreadable version dirs */ }
+    }
+  }
+  return out;
+}
+
 function resolveCliPath(configured) {
   if (configured) return configured;
   if (process.env.QWEN_VOUCHER_CLI) return process.env.QWEN_VOUCHER_CLI;
@@ -52,15 +78,23 @@ function resolveCliPath(configured) {
   ];
   const home = os.homedir();
   const globalRoots = [
-    process.env.APPDATA, // %APPDATA%\npm on Windows
-    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'pnpm', 'global', '5'),
+    process.env.APPDATA && path.join(process.env.APPDATA, 'npm'), // npm global prefix on Windows
     path.join(home, '.npm-global'),
-    path.join(home, '.local', 'share', 'pnpm', 'global', '5'),
     path.join(home, '.config', 'yarn', 'global'),
     '/usr/local/lib',
+    '/opt/homebrew/lib',
     '/usr/lib',
   ].filter(Boolean);
-  for (const root of globalRoots) candidates.push(path.join(root, 'node_modules', '@qianwenai', 'qianwen-cli', 'dist', 'bin', 'qianwen.js'));
+  for (const root of globalRoots) candidates.push(path.join(root, inner));
+  const pnpmPrefixes = [
+    process.env.PNPM_HOME,
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'pnpm'),
+    path.join(home, '.local', 'share', 'pnpm'),
+    path.join(home, 'Library', 'pnpm'),
+  ].filter(Boolean);
+  for (const prefix of pnpmPrefixes) {
+    for (const file of pnpmCliCandidates(prefix)) candidates.push(file);
+  }
   for (const dir of String(process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean)) {
     candidates.push(path.join(dir, inner));
     candidates.push(path.resolve(dir, '..', 'lib', inner));

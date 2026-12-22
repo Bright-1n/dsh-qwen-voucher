@@ -18,11 +18,19 @@
   dsh plugin add github:Bright-1n/dsh-qwen-voucher
   ```
 
-- 依赖官方千问 CLI（需要已安装并登录）：`npm i -g @qianwenai/qianwen-cli`（或按官方文档安装）。
+- 需要本机可以运行 DSH 自带的 Node.js（≥ 20）。
+- 还需要安装并登录官方千问 CLI（≥ 1.14.0，`benefit coupon` 命令的最低版本）：
+
+  ```
+  npm i -g @qianwenai/qianwen-cli
+  ```
+
+  请使用你自己的千问账号完成下一步登录；插件本身不含任何账号或额度数据。
 
 ## 首次使用
 
-在本机终端完成千问 CLI 登录：
+1. 安装官方千问 CLI（见上）。
+2. 在本机终端完成登录：
 
 ```
 qianwen auth login
@@ -30,13 +38,21 @@ qianwen auth login
 
 （CLI 自己的提示写作 `qianwen login`。）按提示在浏览器中完成授权。插件只调用本机已登录的 CLI，不直接读取也不保存你的任何凭据。
 
+## 常见问题
+
+- 显示“未找到本机的千问 CLI”：先执行 `npm i -g @qianwenai/qianwen-cli`，确认 `qianwen --version` 可用后点刷新。
+- 显示“千问 CLI 未登录”：执行 `qianwen auth login` 后点刷新。
+- 提示命令不存在或选项无效：CLI 版本过旧，执行 `npm i -g @qianwenai/qianwen-cli@latest` 升级。
+- CLI 不在默认位置：在插件配置里填 `cliPath`（指向 `.../@qianwenai/qianwen-cli/dist/bin/qianwen.js`），或设置环境变量 `QWEN_VOUCHER_CLI`。
+- 装好后默认每 60 秒自动刷新；在插件配置里可改 `refreshIntervalSeconds`（20–3600）。
+
 ## 配置
 
 - `refreshIntervalSeconds`：后台刷新间隔，默认 60，范围 20–3600。
 - `couponStatus`：查询的券状态，默认 `active`。
 - `couponType`：查询的券类型，默认 `voucher`。
 - `nodePath`：自定义 Node 可执行文件路径（默认使用 DSH 自带的 Node）。
-- `cliPath`：自定义 CLI 脚本路径（默认按插件依赖、全局安装目录、`PATH`、工作区目录自动查找）。
+- `cliPath`：自定义 CLI 脚本路径（默认按插件依赖、全局安装目录、`PATH`、工作区目录自动查找；自动识别 npm 全局及 pnpm 全局安装，包括 pnpm 11 的版本目录布局）。
 
 ## 隐私
 
@@ -56,4 +72,11 @@ qianwen auth login
 
 A DeepSeek Harness (DSH) plugin that shows the available balance of your Qwen vouchers below the composer. Every 60 seconds it runs the official `qianwen` CLI, sums active vouchers, and lets you expand each voucher's face value, remaining balance, coupon number and expiry. No credentials are stored by the plugin and nothing is sent to other services.
 
-Install from the DSH plugin market, or run `dsh plugin add github:Bright-1n/dsh-qwen-voucher`. On first use, log in once in a terminal with `qianwen auth login`.
+Requirements: DSH with its bundled Node.js (≥ 20), plus the official Qianwen CLI (≥ 1.14.0). The plugin detects CLI installs from npm and pnpm global prefixes (including pnpm 11 layouts) automatically:
+
+```
+npm i -g @qianwenai/qianwen-cli
+qianwen auth login
+```
+
+Install from the DSH plugin market, or run `dsh plugin add github:Bright-1n/dsh-qwen-voucher`. Use your own Qianwen account for the login; the plugin itself contains no account data. If the CLI is not on a default path, set `cliPath` in the plugin config or the `QWEN_VOUCHER_CLI` environment variable.
