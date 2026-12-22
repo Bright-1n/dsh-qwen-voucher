@@ -1,0 +1,54 @@
+{
+  "name": "dsh-qwen-voucher",
+  "version": "1.0.0",
+  "description": "在 DSH 输入框下方实时显示千问代金券余额，支持手动刷新、多券合计与详情查看。",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Bright-1n/dsh-qwen-voucher.git"
+  },
+  "homepage": "https://github.com/Bright-1n/dsh-qwen-voucher#readme",
+  "bugs": {
+    "url": "https://github.com/Bright-1n/dsh-qwen-voucher/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "qianwen",
+    "voucher"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}
