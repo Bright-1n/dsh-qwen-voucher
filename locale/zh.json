@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "千问代金券余额",
-    "description": "在对话输入框下方实时显示千问代金券的可用余额（多张自动合计），可展开查看每张券的面额、余额、券号与有效期，并支持手动刷新。后台每 60 秒运行本机已登录的 `qianwen` CLI（benefit coupon --status active --type voucher）读取千问账户代金券余额，结果只显示在本机页面，不额外保存凭据，也不会上传到其它服务。首次使用前请在本机终端执行 `qianwen auth login` 完成登录（CLI 提示为 `qianwen login`）。可在插件配置里调整 refreshIntervalSeconds（默认 60，最小 20）、couponStatus（默认 active）、couponType（默认 voucher）、nodePath、cliPath；停用插件即停止后台查询。"
+    "description": "在对话输入框下方实时显示千问代金券的可用余额（多张自动合计），可展开查看每张券的面额、余额、券号与有效期，并支持手动刷新。后台每 60 秒运行本机 `qianwen` CLI（benefit coupon --status active --type voucher）读取余额；检测到登录过期或未授权时自动启动 CLI 设备授权并打开浏览器，授权完成后自动重试，无需手动运行登录命令。结果只显示在本机页面，插件不保存凭据。可在插件配置里调整 refreshIntervalSeconds（默认 60，最小 20）、couponStatus、couponType、nodePath、cliPath、autoRenew（默认 true）；停用插件即停止后台查询。"
   }
 }

@@ -22,6 +22,10 @@ const MAX_INTERVAL_SECONDS = 3600;
 const QUERY_TIMEOUT_MS = 30_000;
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const LOG = '[qwen-voucher]';
+const AUTH_STATUS_TIMEOUT_MS = 15_000;
+const LOGIN_INIT_TIMEOUT_MS = 20_000;
+const LOGIN_COMPLETE_TIMEOUT_SECONDS = 180;
+const RENEW_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 
 function clampIntervalSeconds(value) {
   const n = Number(value);
@@ -172,12 +176,13 @@ function isAuthError(error) {
   return /not authenticated|login required|please login|unauthori[sz]ed|token (?:has )?expired/i.test(String(error.message || ''));
 }
 
-function runCli(nodePath, cliPath, args) {
+function runCli(nodePath, cliPath, args, options = {}) {
   return new Promise((resolve) => {
     const useElectronNode = !nodePath;
     const exe = nodePath || process.execPath;
     const env = { ...process.env };
     if (useElectronNode) env.ELECTRON_RUN_AS_NODE = '1';
+    const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : QUERY_TIMEOUT_MS;
     let child;
     try {
       child = spawn(exe, [cliPath, ...args], {
@@ -200,12 +205,12 @@ function runCli(nodePath, cliPath, args) {
     const timer = setTimeout(() => {
       timedOut = true;
       try { child.kill(); } catch { /* ignore */ }
-    }, QUERY_TIMEOUT_MS);
+    }, timeoutMs);
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      resolve(result);
+      resolve({ ...result, stdout, stderr });
     };
     child.on('error', (error) => finish({
       ok: false,
@@ -214,7 +219,7 @@ function runCli(nodePath, cliPath, args) {
     }));
     child.on('close', (code, signal) => {
       if (timedOut) {
-        finish({ ok: false, error: { code: 'TIMEOUT', message: `qianwen CLI did not return within ${QUERY_TIMEOUT_MS / 1000}s` }, exitCode: code });
+        finish({ ok: false, error: { code: 'TIMEOUT', message: `qianwen CLI did not return within ${timeoutMs / 1000}s` }, exitCode: code });
         return;
       }
       if (code === 0) {
@@ -243,6 +248,65 @@ function runCli(nodePath, cliPath, args) {
       finish({ ok: false, error, exitCode: code });
     });
   });
+}
+
+function loginSucceeded(data) {
+  if (!data || typeof data !== 'object') return false;
+  if (data.authenticated === true) return true;
+  const events = Array.isArray(data.events) ? data.events : [];
+  return events.some((event) => event && typeof event === 'object'
+    && (event.event === 'success' || event.event === 'already_authenticated'));
+}
+
+function extractVerificationUrl(data) {
+  const events = Array.isArray(data?.events) ? data.events : [];
+  for (const event of events) {
+    const url = event && typeof event === 'object' ? event.verification_url : '';
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) return url;
+  }
+  const direct = data?.verification_url;
+  return typeof direct === 'string' && /^https?:\/\//i.test(direct) ? direct : '';
+}
+
+function openVerificationUrl(url) {
+  return new Promise((resolve) => {
+    let command;
+    let args;
+    if (process.platform === 'win32') {
+      command = 'powershell.exe';
+      args = ['-NoProfile', '-NonInteractive', '-Command', `Start-Process '${url.replaceAll("'", "''")}'`];
+    } else if (process.platform === 'darwin') {
+      command = 'open';
+      args = [url];
+    } else {
+      command = 'xdg-open';
+      args = [url];
+    }
+    try {
+      const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      child.once('error', (error) => resolve({ ok: false, message: String(error?.message || error) }));
+      child.once('spawn', () => {
+        child.unref();
+        resolve({ ok: true });
+      });
+    } catch (error) {
+      resolve({ ok: false, message: String(error?.message || error) });
+    }
+  });
+}
+
+async function readAuthStatus(nodePath, cliPath) {
+  const result = await runCli(nodePath, cliPath, ['auth', 'status', '--format', 'json'], {
+    timeoutMs: AUTH_STATUS_TIMEOUT_MS,
+  });
+  let data = result.ok ? result.data : null;
+  if (!data || typeof data !== 'object') {
+    try { data = JSON.parse(String(result.stdout || '').replace(/^\uFEFF/, '')); } catch { data = null; }
+  }
+  if (data && typeof data === 'object' && typeof data.authenticated === 'boolean') {
+    return { status: data, error: null };
+  }
+  return { status: null, error: result.error || null };
 }
 
 function isAllowedRequest(req) {
@@ -278,6 +342,7 @@ export function apply(ctx, config = {}) {
   const couponType = asText(config?.couponType) || 'voucher';
   const nodeOverride = asText(config?.nodePath);
   const cliOverride = asText(config?.cliPath);
+  const autoRenew = config?.autoRenew !== false;
 
   const state = {
     ok: false,
@@ -292,10 +357,12 @@ export function apply(ctx, config = {}) {
     totalRemain: null,
     error: null,
     auth: null,
+    renewing: false,
   };
 
   let inFlight = null;
   let stopped = false;
+  let renewalCooldownUntil = 0;
 
   function payload() {
     return {
@@ -311,10 +378,69 @@ export function apply(ctx, config = {}) {
       totalRemain: state.totalRemain,
       error: state.error ? { ...state.error } : null,
       auth: state.auth ? { ...state.auth } : null,
+      renewing: state.renewing,
     };
   }
 
-  function refresh() {
+  async function renewAuthentication(nodePath, cliPath, manual) {
+    if (!autoRenew) {
+      return { attempted: false, ok: false, error: { code: 'AUTH_REQUIRED', message: 'Qianwen CLI authentication is required and autoRenew is disabled' } };
+    }
+    const now = Date.now();
+    if (!manual && now < renewalCooldownUntil) {
+      return {
+        attempted: false,
+        ok: false,
+        error: { code: 'AUTH_RENEWAL_PENDING', message: 'Waiting for Qianwen browser authorization; the plugin will retry automatically.' },
+      };
+    }
+
+    const fail = (raw) => {
+      const error = normalizeCliError(raw);
+      renewalCooldownUntil = Date.now() + RENEW_RETRY_COOLDOWN_MS;
+      ctx.logger?.warn?.(`${LOG} automatic authentication renewal failed: ${error.code} ${error.message}`);
+      return { attempted: true, ok: false, error };
+    };
+
+    state.renewing = true;
+    try {
+      const init = await runCli(nodePath, cliPath, ['auth', 'login', '--init-only', '--format', 'json'], {
+        timeoutMs: LOGIN_INIT_TIMEOUT_MS,
+      });
+      if (!init.ok) return fail(init.error);
+      if (loginSucceeded(init.data)) {
+        renewalCooldownUntil = 0;
+        return { attempted: true, ok: true, error: null };
+      }
+
+      const verificationUrl = extractVerificationUrl(init.data);
+      if (!verificationUrl) {
+        return fail({ code: 'AUTH_RENEWAL_FAILED', message: 'Qianwen CLI did not return a browser authorization URL' });
+      }
+
+      const opened = await openVerificationUrl(verificationUrl);
+      if (!opened.ok) {
+        return fail({ code: 'AUTH_BROWSER_FAILED', message: `Could not open the Qianwen authorization page: ${opened.message}` });
+      }
+
+      const complete = await runCli(nodePath, cliPath, [
+        'auth', 'login', '--complete', '--timeout', String(LOGIN_COMPLETE_TIMEOUT_SECONDS), '--format', 'json',
+      ], { timeoutMs: (LOGIN_COMPLETE_TIMEOUT_SECONDS + 15) * 1000 });
+      if (!complete.ok) return fail(complete.error);
+      if (!loginSucceeded(complete.data)) {
+        return fail({ code: 'AUTH_RENEWAL_FAILED', message: 'Qianwen CLI login did not report success' });
+      }
+      renewalCooldownUntil = 0;
+      ctx.logger?.info?.(`${LOG} Qianwen CLI authentication renewed automatically`);
+      return { attempted: true, ok: true, error: null };
+    } catch (error) {
+      return fail({ code: 'AUTH_RENEWAL_FAILED', message: asText(error?.message || error) || 'Qianwen CLI authentication renewal failed' });
+    } finally {
+      state.renewing = false;
+    }
+  }
+
+  function refresh(options = {}) {
     if (inFlight) return inFlight;
     if (stopped) return Promise.resolve(payload());
     state.busy = true;
@@ -325,13 +451,52 @@ export function apply(ctx, config = {}) {
         if (!cliPath || !existsSync(cliPath)) {
           throw Object.assign(new Error(`qianwen CLI not found at ${cliPath || '(empty path)'}`), { code: 'CLI_NOT_FOUND' });
         }
+
+        let authStatus = null;
+        let renewAttempted = false;
+        let renewalFailure = null;
+        const captureStatus = async () => {
+          const checked = await readAuthStatus(nodePath, cliPath);
+          if (checked.status?.authenticated === true) authStatus = checked.status;
+          return checked.status;
+        };
+
+        if (autoRenew) {
+          const status = await captureStatus();
+          if (status && status.authenticated === false) {
+            const renewal = await renewAuthentication(nodePath, cliPath, Boolean(options.manual));
+            renewAttempted = renewal.attempted;
+            if (renewal.ok) await captureStatus();
+            else renewalFailure = renewal.error;
+          }
+        }
+
         const args = ['benefit', 'coupon', '--status', couponStatus, '--type', couponType, '--all', '--format', 'json'];
-        const result = await runCli(nodePath, cliPath, args);
+        let result = await runCli(nodePath, cliPath, args);
+        if (!result.ok && isAuthError(result.error) && autoRenew && !renewAttempted) {
+          const renewal = await renewAuthentication(nodePath, cliPath, Boolean(options.manual));
+          renewAttempted = renewal.attempted;
+          if (renewal.ok) {
+            await captureStatus();
+            result = await runCli(nodePath, cliPath, args);
+          } else {
+            renewalFailure = renewal.error;
+          }
+        }
+
         state.checkedAt = Date.now();
+        const expiresAt = typeof authStatus?.token?.expires_at === 'string' ? authStatus.token.expires_at : null;
         if (!result.ok) {
           state.ok = false;
-          state.error = result.error;
-          state.auth = isAuthError(result.error) ? { authenticated: false } : null;
+          state.error = renewalFailure && isAuthError(result.error) ? renewalFailure : result.error;
+          state.auth = isAuthError(state.error)
+            ? {
+                authenticated: false,
+                ...(expiresAt ? { expiresAt } : {}),
+                autoRenew,
+                ...(renewalFailure ? { renewalError: renewalFailure } : {}),
+              }
+            : null;
           return payload();
         }
         const data = result.data;
@@ -343,7 +508,12 @@ export function apply(ctx, config = {}) {
         state.fetchedAt = new Date().toISOString();
         state.ok = true;
         state.error = null;
-        state.auth = { authenticated: true };
+        state.auth = {
+          authenticated: true,
+          ...(expiresAt ? { expiresAt } : {}),
+          autoRenew,
+          ...(renewalFailure ? { renewalPending: true } : {}),
+        };
         return payload();
       } catch (error) {
         state.ok = false;
@@ -378,7 +548,7 @@ export function apply(ctx, config = {}) {
       handler: async (req, res) => {
         if (!isAllowedRequest(req)) return sendJson(res, 403, { error: 'cross-origin request denied' });
         if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' });
-        await refresh();
+        await refresh({ manual: true });
         return sendJson(res, 200, payload());
       },
     });

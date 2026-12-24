@@ -1,6 +1,6 @@
 {
   "name": "dsh-qwen-voucher",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "在 DSH 输入框下方实时显示千问代金券余额，支持手动刷新、多券合计与详情查看。",
   "license": "MIT",
   "repository": {

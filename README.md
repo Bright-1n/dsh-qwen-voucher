@@ -5,6 +5,7 @@
 ## 功能
 
 - 后台每 60 秒调用官方 `qianwen` CLI（`benefit coupon --status active --type voucher --all --format json`）读取当前账户的代金券余额。
+- 自动续期：检测到千问登录过期或令牌失效时，自动调用 CLI 的设备授权流程并打开浏览器授权页；到期前无法提前续期的令牌会在过期后自动处理，无需手动运行登录命令。
 - 输入框下方的余额条：折叠时显示合计余额、券张数和最近更新时间；点击「详情」展开每张券的面额、余额、券号与有效期；点刷新图标立即查询。
 - 页面每 10 秒同步一次宿主快照。
 - 多张代金券自动精确合计（十进制字符串加法，无浮点误差）。
@@ -36,12 +37,12 @@
 qianwen auth login
 ```
 
-（CLI 自己的提示写作 `qianwen login`。）按提示在浏览器中完成授权。插件只调用本机已登录的 CLI，不直接读取也不保存你的任何凭据。
+（CLI 自己的提示写作 `qianwen login`。）按提示在浏览器中完成授权。也可以跳过这一步：插件首次查询发现未登录时会自动打开浏览器请求授权。插件只调用本机 CLI，不直接读取也不保存你的任何凭据。
 
 ## 常见问题
 
 - 显示“未找到本机的千问 CLI”：先执行 `npm i -g @qianwenai/qianwen-cli`，确认 `qianwen --version` 可用后点刷新。
-- 显示“千问 CLI 未登录”：执行 `qianwen auth login` 后点刷新。
+- 显示“千问登录已过期或尚未授权”：插件会自动尝试续期并打开浏览器，完成授权后自动重试；也可以点刷新立即重试。若浏览器没有弹出，请在终端执行 `qianwen auth login`。
 - 提示命令不存在或选项无效：CLI 版本过旧，执行 `npm i -g @qianwenai/qianwen-cli@latest` 升级。
 - CLI 不在默认位置：在插件配置里填 `cliPath`（指向 `.../@qianwenai/qianwen-cli/dist/bin/qianwen.js`），或设置环境变量 `QWEN_VOUCHER_CLI`。
 - 装好后默认每 60 秒自动刷新；在插件配置里可改 `refreshIntervalSeconds`（20–3600）。
@@ -53,10 +54,11 @@ qianwen auth login
 - `couponType`：查询的券类型，默认 `voucher`。
 - `nodePath`：自定义 Node 可执行文件路径（默认使用 DSH 自带的 Node）。
 - `cliPath`：自定义 CLI 脚本路径（默认按插件依赖、全局安装目录、`PATH`、工作区目录自动查找；自动识别 npm 全局及 pnpm 全局安装，包括 pnpm 11 的版本目录布局）。
+- `autoRenew`：自动续期开关，默认 `true`。登录过期时自动启动浏览器授权；自动续期失败后等待 5 分钟再重试，手动刷新会立即重试。
 
 ## 隐私
 
-- 插件不发起任何外部请求，数据只经由本机 CLI 取得并显示在本机 DSH 页面。
+- 插件自身不直接发起外部 HTTP 请求；查询余额与续期授权都由本机 `qianwen` CLI 完成，续期时会打开千问官方授权页。数据只显示在本机 DSH 页面。
 - 展开详情中的券号来自 CLI 的返回结果；不想显示时保持折叠即可。
 - 停用插件即停止后台查询。
 
@@ -70,7 +72,7 @@ qianwen auth login
 
 ## English
 
-A DeepSeek Harness (DSH) plugin that shows the available balance of your Qwen vouchers below the composer. Every 60 seconds it runs the official `qianwen` CLI, sums active vouchers, and lets you expand each voucher's face value, remaining balance, coupon number and expiry. No credentials are stored by the plugin and nothing is sent to other services.
+A DeepSeek Harness (DSH) plugin that shows the available balance of your Qwen vouchers below the composer. Every 60 seconds it runs the official `qianwen` CLI, sums active vouchers, and lets you expand each voucher's face value, remaining balance, coupon number and expiry. When the CLI authorization expires or is missing, the plugin automatically starts the CLI device-authorization flow and opens the browser page; it retries after authorization without a manual login command. No credentials are stored by the plugin and nothing is sent to other services.
 
 Requirements: DSH with its bundled Node.js (≥ 20), plus the official Qianwen CLI (≥ 1.14.0). The plugin detects CLI installs from npm and pnpm global prefixes (including pnpm 11 layouts) automatically:
 
