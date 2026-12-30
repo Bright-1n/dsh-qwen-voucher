@@ -68,13 +68,13 @@ qianwen auth login
 - 客户端：`client.js`（输入框下方 `conversation.composer.dock` 槽位）
 - 清单：`package.json` 中的 `dsh.bundle` + `cordis.patch.yml`
 
-依赖：DSH `^0.3.0-rc.2`、Node.js ≥ 20、本机已登录的官方千问 CLI（`@qianwenai/qianwen-cli`）。
+依赖：DSH `^0.4.0-rc.2`、Node.js ≥ 20、本机已登录的官方千问 CLI（`@qianwenai/qianwen-cli`）。
 
 ## English
 
 A DeepSeek Harness (DSH) plugin that shows the available balance of your Qwen vouchers below the composer. Every 60 seconds it runs the official `qianwen` CLI, sums active vouchers, and lets you expand each voucher's face value, remaining balance, coupon number and expiry. When the CLI authorization expires or is missing, the plugin automatically starts the CLI device-authorization flow and opens the browser page; it retries after authorization without a manual login command. No credentials are stored by the plugin and nothing is sent to other services.
 
-Requirements: DSH with its bundled Node.js (≥ 20), plus the official Qianwen CLI (≥ 1.14.0). The plugin detects CLI installs from npm and pnpm global prefixes (including pnpm 11 layouts) automatically:
+Requirements: DSH `^0.4.0-rc.2` with its bundled Node.js (≥ 20), plus the official Qianwen CLI (≥ 1.14.0). The plugin detects CLI installs from npm and pnpm global prefixes (including pnpm 11 layouts) automatically:
 
 ```
 npm i -g @qianwenai/qianwen-cli

@@ -268,20 +268,8 @@ function extractVerificationUrl(data) {
   return typeof direct === 'string' && /^https?:\/\//i.test(direct) ? direct : '';
 }
 
-function openVerificationUrl(url) {
+function launchDetached(command, args) {
   return new Promise((resolve) => {
-    let command;
-    let args;
-    if (process.platform === 'win32') {
-      command = 'powershell.exe';
-      args = ['-NoProfile', '-NonInteractive', '-Command', `Start-Process '${url.replaceAll("'", "''")}'`];
-    } else if (process.platform === 'darwin') {
-      command = 'open';
-      args = [url];
-    } else {
-      command = 'xdg-open';
-      args = [url];
-    }
     try {
       const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true });
       child.once('error', (error) => resolve({ ok: false, message: String(error?.message || error) }));
@@ -293,6 +281,48 @@ function openVerificationUrl(url) {
       resolve({ ok: false, message: String(error?.message || error) });
     }
   });
+}
+
+function windowsBrowserCandidates() {
+  const roots = [
+    process.env['ProgramFiles(x86)'],
+    process.env.ProgramFiles,
+    process.env.LOCALAPPDATA,
+  ].filter(Boolean);
+  const browsers = [
+    ['Microsoft', 'Edge', 'Application', 'msedge.exe'],
+    ['Google', 'Chrome', 'Application', 'chrome.exe'],
+    ['Mozilla Firefox', 'firefox.exe'],
+    ['BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'],
+  ];
+  return roots.flatMap((root) => browsers.map((parts) => path.join(root, ...parts)));
+}
+
+async function openVerificationUrl(url) {
+  if (process.platform === 'win32') {
+    // Windows may have no default browser association even when Edge/Chrome is
+    // installed. Launch a known browser explicitly before using the shell fallback.
+    for (const browser of windowsBrowserCandidates()) {
+      if (!existsSync(browser)) continue;
+      const result = await launchDetached(browser, [url]);
+      if (result.ok) return result;
+    }
+    return new Promise((resolve) => {
+      try {
+        const child = spawn('powershell.exe', [
+          '-NoProfile', '-NonInteractive', '-Command', `Start-Process '${url.replaceAll("'", "''")}'`,
+        ], { stdio: 'ignore', windowsHide: true });
+        child.once('error', (error) => resolve({ ok: false, message: String(error?.message || error) }));
+        child.once('exit', (code) => resolve(code === 0
+          ? { ok: true }
+          : { ok: false, message: `Windows shell could not open the authorization page (exit ${code ?? 'unknown'})` }));
+      } catch (error) {
+        resolve({ ok: false, message: String(error?.message || error) });
+      }
+    });
+  }
+  const result = await launchDetached(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]);
+  return result;
 }
 
 async function readAuthStatus(nodePath, cliPath) {
