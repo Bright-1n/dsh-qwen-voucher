@@ -11,6 +11,14 @@
 - 多张代金券自动精确合计（十进制字符串加法，无浮点误差）。
 - 数据只经由本机 CLI 获取并显示在本机页面；插件不保存凭据，也不向其它服务上传数据。
 
+## 注意事项
+
+- **先准备官方 CLI**：插件不会自动安装千问 CLI。请先安装 `@qianwenai/qianwen-cli`（≥ 1.14.0），并完成一次 `qianwen auth login`；否则余额条会显示未找到 CLI 或未登录。
+- **自动续期需要人工确认**：登录过期时，插件会调用 CLI 的设备授权流程并打开默认浏览器，请在授权页完成确认。浏览器没有弹出、使用远程或无头环境、或授权失败时，请在终端执行 `qianwen auth login`，完成后点余额条的刷新按钮。
+- **默认只统计有效代金券**：后台默认每 60 秒查询 `status=active`、`type=voucher` 的券，不包含非 active 状态或其它优惠券类型；修改配置后才会使用其它筛选条件。页面每 10 秒同步一次宿主快照。
+- **余额仅供参考**：数值来自本机 CLI 的返回结果，受登录状态、网络、CLI 版本和缓存影响，可能有延迟；最终额度与抵扣结果以阿里云费用中心账单为准。
+- **凭据与隐私**：授权令牌由官方 CLI 管理，插件自身不保存账号密码或令牌。展开详情会显示券号，共用屏幕时请留意。
+
 ## 安装
 
 - 从 DSH 插件市场安装；或在 DSH 中执行：
@@ -73,6 +81,14 @@ qianwen auth login
 ## English
 
 A DeepSeek Harness (DSH) plugin that shows the available balance of your Qwen vouchers below the composer. Every 60 seconds it runs the official `qianwen` CLI, sums active vouchers, and lets you expand each voucher's face value, remaining balance, coupon number and expiry. When the CLI authorization expires or is missing, the plugin automatically starts the CLI device-authorization flow and opens the browser page; it retries after authorization without a manual login command. No credentials are stored by the plugin and nothing is sent to other services.
+
+Important notes:
+
+- Install and sign in to the official CLI first: `npm i -g @qianwenai/qianwen-cli`, then `qianwen auth login`. The plugin does not install the CLI and contains no account data.
+- Automatic renewal opens the CLI device-authorization page in your default browser and needs you to approve it there. If no browser opens, you use a remote or headless environment, or authorization fails, run `qianwen auth login` in a terminal and press the refresh button afterwards.
+- By default only vouchers matching `status=active` and `type=voucher` are queried; inactive vouchers and other coupon types are excluded unless you change the configuration. The page syncs the host snapshot every 10 seconds.
+- Amounts come from the local CLI and can lag because of sign-in state, network, CLI version, or caching. Treat Alibaba Cloud Billing Center as the authoritative source for balances and deductions.
+- Authorization tokens are managed by the official CLI; the plugin stores no passwords or tokens. Expanded details show coupon numbers, so be mindful on shared screens.
 
 Requirements: DSH `^0.4.0-rc.2` with its bundled Node.js (≥ 20), plus the official Qianwen CLI (≥ 1.14.0). The plugin detects CLI installs from npm and pnpm global prefixes (including pnpm 11 layouts) automatically:
 

@@ -1,7 +1,7 @@
 {
   "name": "dsh-qwen-voucher",
-  "version": "1.1.1",
-  "description": "在 DSH 输入框下方实时显示千问代金券余额，支持手动刷新、多券合计与详情查看。",
+  "version": "1.1.2",
+  "description": "在 DSH 输入框下方显示千问有效代金券余额，支持手动刷新、多券合计与过期续期。需先安装并登录官方 qianwen CLI；余额仅供参考，以阿里云账单为准。",
   "license": "MIT",
   "repository": {
     "type": "git",
